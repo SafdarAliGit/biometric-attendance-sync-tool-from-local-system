@@ -9,6 +9,7 @@ STATIC_DIR = BASE_DIR / "static"
 DATA_DIR = Path(os.environ.get("BAS_DATA_DIR", BASE_DIR / "data")).resolve()
 DB_PATH = DATA_DIR / "app.db"
 KEY_PATH = DATA_DIR / "secret.key"
+LICENSE_PATH = DATA_DIR / "license.json"
 LOG_DIR = DATA_DIR / "logs"
 RUNTIME_PATH = DATA_DIR / "runtime.json"   # host/port + launch token, read by launcher.py
 

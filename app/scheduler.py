@@ -7,6 +7,7 @@ from . import db
 from .engine import engine
 from .errors import TaskError
 from .events import log, logger
+from .licensing import license as licensing
 from .notify import check_alerts, daily_summary
 
 
@@ -61,17 +62,35 @@ class Scheduler(threading.Thread):
         self._startup_done = False
         self._last_alerts = 0.0
         self._last_housekeeping = 0.0
+        self._license_warned: str | None = None
 
     def stop(self):
         self._halt.set()
 
+    def licensed(self) -> bool:
+        """Automatic work stops while the license is missing or invalid (logged once)."""
+        st = licensing.status()
+        if st["valid"]:
+            self._license_warned = None
+            return True
+        if self._license_warned != st["reason"]:
+            self._license_warned = st["reason"]
+            log("ERROR", f"License problem: {st['reason']} Automatic sync, alerts and summaries "
+                         "are stopped until a valid license is installed.")
+        return False
+
     def run(self):
         while not self._halt.is_set():
+            licensed = False
             try:
-                self.tick(datetime.now())
+                licensed = self.licensed()
+                if licensed:
+                    self.tick(datetime.now())
             except Exception as e:
                 logger.exception("scheduler error: %s", e)
-            for job in (self.alerts, self.summary, self.housekeeping):
+            jobs = (self.alerts, self.summary, self.housekeeping) if licensed else \
+                (self.housekeeping,)
+            for job in jobs:
                 try:
                     job()
                 except Exception as e:

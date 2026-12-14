@@ -31,6 +31,7 @@ from .engine import engine
 from .erpnext import ERPNext
 from .errors import TaskError, explain
 from .events import bus, log, logger
+from .licensing import license as licensing
 from .notify import daily_summary, send_email
 from .scheduler import next_runs, scheduler
 
@@ -77,6 +78,9 @@ def _valid_session(token: str | None) -> bool:
 
 
 OPEN_PATHS = {"/api/health", "/api/auth/status", "/api/auth/login", "/api/launch"}
+# reachable without a valid license (after login): the license screen and app info
+LICENSE_FREE_PATHS = OPEN_PATHS | {"/api/auth/logout", "/api/license", "/api/license/install",
+                                   "/api/info"}
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "[::1]"}
 
 
@@ -118,6 +122,11 @@ async def auth_middleware(request: Request, call_next):
     if path.startswith("/api/") and path not in OPEN_PATHS and _auth_required():
         if not _valid_session(request.cookies.get(SESSION_COOKIE)):
             return JSONResponse({"detail": "Login required"}, status_code=401)
+    if path.startswith("/api/") and path not in LICENSE_FREE_PATHS:
+        st = licensing.status()
+        if not st["valid"]:
+            return JSONResponse({"detail": f"License: {st['reason']}", "license": True},
+                                status_code=403)
     return await call_next(request)
 
 
@@ -215,6 +224,13 @@ CHOICES = {
 }
 
 
+def _require_licensed_url(url: str):
+    lic_url = licensing.licensed_url()
+    if lic_url and licensing.normalize_url(url) != licensing.normalize_url(lic_url):
+        raise TaskError(f"This installation is licensed for {lic_url}. Using another ERPNext "
+                        "URL needs a new license (Settings → License).", retryable=False)
+
+
 def _validate_settings(v: dict) -> dict:
     out = {}
     for key, value in v.items():
@@ -259,9 +275,10 @@ def _validate_settings(v: dict) -> dict:
                                     retryable=False)
         elif key == "erpnext_url":
             value = str(value or "").strip().rstrip("/")
-            if value and not re.match(r"^https?://", value):
+            if value and not re.match(r"^https?://", value, re.I):
                 raise TaskError("The ERPNext URL must start with http:// or https://",
                                 retryable=False)
+            _require_licensed_url(value)
         elif key == "email_to":
             items = value if isinstance(value, list) else re.split(r"[,;\s]+", str(value))
             value = [x.strip() for x in items if x and x.strip()]
@@ -350,6 +367,7 @@ def erpnext_test(body: ErpTestIn):
         v = getattr(body, k)
         if v is not None and v != "":
             s[k] = v.strip().rstrip("/") if isinstance(v, str) else v
+    _require_licensed_url(s.get("erpnext_url") or "")
     if body.erpnext_api_secret:
         s["erpnext_api_secret_enc"] = encrypt(body.erpnext_api_secret)
     try:
@@ -1192,7 +1210,7 @@ def config_import(body: ImportIn):
             added += 1
     if body.import_settings and isinstance(data.get("settings"), dict):
         incoming = {k: v for k, v in data["settings"].items()
-                    if k not in ("lan_access", "port") and k in DEFAULT_SETTINGS}
+                    if k not in ("lan_access", "port", "erpnext_url") and k in DEFAULT_SETTINGS}
         if "shift_mappings" in incoming:
             incoming["shift_mappings"] = [
                 {"shift_types": m.get("shift_types", []),
@@ -1212,6 +1230,31 @@ def config_import(body: ImportIn):
     log("INFO", msg)
     return {"ok": True, "added": added, "updated": updated, "secret_errors": secret_errors,
             "message": msg}
+
+
+# ---------------------------------------------------------------- license
+
+class LicenseIn(BaseModel):
+    license: dict | str
+
+
+@app.get("/api/license")
+def license_status():
+    return licensing.status()
+
+
+@app.post("/api/license/install")
+def license_install(body: LicenseIn):
+    before = licensing.status()
+    st = licensing.install(body.license)
+    p = st["payload"] or {}
+    log("SUCCESS", f"License {p.get('license_id')} installed for {p.get('erpnext_url')}.")
+    if before.get("configured_url") and \
+            licensing.normalize_url(before["configured_url"]) != \
+            licensing.normalize_url(p.get("erpnext_url")):
+        log("WARNING", f"ERPNext URL changed from {before['configured_url']} to "
+                       f"{p.get('erpnext_url')} to match the license.")
+    return st
 
 
 # ---------------------------------------------------------------- shortcut launch

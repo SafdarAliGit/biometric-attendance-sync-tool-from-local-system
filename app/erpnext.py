@@ -9,6 +9,7 @@ import requests
 from . import db
 from .crypto import decrypt
 from .errors import TaskError
+from .licensing import license as licensing
 
 EMPLOYEE_NOT_FOUND = "No Employee found for the given employee field value"
 EMPLOYEE_INACTIVE = "Transactions cannot be created for an Inactive Employee"
@@ -19,10 +20,16 @@ DUPLICATE_CHECKIN = "This employee already has a log with the same timestamp"
 #   validation                                          -> punch-level, retried with back-off
 #   auth, permission, not_found_endpoint                -> ERPNext-level, stop pushing (config issue)
 #   network, server, rate_limit                         -> ERPNext-level, transient
-ERP_LEVEL = {"auth", "permission", "not_found_endpoint", "network", "server", "rate_limit"}
+#   license                                             -> no valid license for this URL / PC
+ERP_LEVEL = {"auth", "permission", "not_found_endpoint", "network", "server", "rate_limit",
+             "license"}
 
 _method_cache: dict[str, str] = {}
 _cache_lock = threading.Lock()
+
+
+class LicenseBlocked(requests.exceptions.RequestException):
+    """Raised instead of sending a request to an ERPNext URL the license does not cover."""
 
 
 def _error_text(resp: requests.Response) -> str:
@@ -70,6 +77,8 @@ def _short(text: str) -> str:
 def classify(resp: requests.Response | None, exc: Exception | None = None) -> tuple[str, str, str]:
     """Return (kind, short message, full text)."""
     if exc is not None:
+        if isinstance(exc, LicenseBlocked):
+            return "license", str(exc), str(exc)
         if isinstance(exc, requests.exceptions.SSLError):
             return "network", "SSL certificate could not be verified", str(exc)
         if isinstance(exc, requests.exceptions.Timeout):
@@ -126,6 +135,9 @@ class ERPNext:
                             "Settings → ERPNext connection.", retryable=False)
 
     def _req(self, method: str, path: str, **kw) -> requests.Response:
+        if not licensing.url_allowed(self.url):
+            raise LicenseBlocked(f"No valid license for this computer and the ERPNext URL "
+                                 f"'{self.url or 'empty'}'.")
         kw.setdefault("timeout", self.timeout)
         kw.setdefault("verify", self.verify)
         return self.session.request(method, self.url + path, **kw)

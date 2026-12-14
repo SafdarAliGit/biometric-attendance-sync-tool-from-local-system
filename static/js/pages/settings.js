@@ -4,11 +4,11 @@
 Pages.settings = {
   title: 'Settings',
   async render(view, args) {
-    const [s, auto, devices] = await Promise.all([loadSettings(), api('/autostart').catch(() => null), loadDevices().catch(() => [])]);
+    const [s, auto, devices, lic] = await Promise.all([loadSettings(), api('/autostart').catch(() => null), loadDevices().catch(() => []), api('/license')]);
     const info = store.info || {};
     const sections = [['erpnext', 'cloud', 'ERPNext connection'], ['sync', 'calendar', 'Sync & schedule'], ['machines', 'fingerprint', 'Machine defaults'], ['punches', 'sliders', 'Punch rules'],
       ['errors', 'refresh', 'Error handling'], ['shifts', 'clock', 'Shift types'], ['notify', 'bell', 'Notifications & e-mail'], ['network', 'shield', 'Network & security'],
-      ['startup', 'power', 'Startup'], ['maintenance', 'wrench', 'Maintenance']];
+      ['startup', 'power', 'Startup'], ['maintenance', 'wrench', 'Maintenance'], ['license', 'key', 'License']];
     const start = sections.some((x) => x[0] === args[0]) ? args[0] : 'erpnext';
     const opt = (v, cur, label) => `<option value="${esc(v)}" ${String(cur) === String(v) ? 'selected' : ''}>${esc(label)}</option>`;
     const num = (name, val, extra = '') => `<input class="input" type="number" name="${name}" value="${esc(val)}" ${extra}>`;
@@ -21,7 +21,7 @@ Pages.settings = {
             <section data-s="erpnext" class="form-section">
               <h3>${icon('cloud')} ERPNext connection</h3><p class="desc">All machines send their punches to this ERPNext / Frappe HR site as <b>Employee Checkin</b> records.</p>
               <div class="form-grid">
-                <div class="field" style="grid-column:1/-1"><label>ERPNext URL</label><input class="input mono" name="erpnext_url" value="${esc(s.erpnext_url)}" placeholder="https://erp.yourcompany.com"></div>
+                <div class="field" style="grid-column:1/-1"><label>ERPNext URL</label><input class="input mono" name="erpnext_url" value="${esc(s.erpnext_url)}" readonly title="Set by the license"><div class="hint">${icon('lock', '')} Fixed by the license. Using another ERPNext site needs a new license (see <a href="javascript:void(0)" data-sec="license">License</a>).</div></div>
                 <div class="field"><label>API key</label><input class="input mono" name="erpnext_api_key" value="${esc(s.erpnext_api_key)}" autocomplete="off"></div>
                 <div class="field"><label>API secret</label><input class="input mono" type="password" name="erpnext_api_secret" autocomplete="new-password" placeholder="${s.has_erpnext_secret ? '•••••••• saved, leave empty to keep' : ''}"><div class="hint">Stored encrypted on this PC.</div></div>
                 <div class="field"><label>ERPNext / HRMS version</label><select class="input" name="erpnext_version">${opt('auto', s.erpnext_version, 'Detect automatically (recommended)')}${['12', '13', '14', '15', '16'].map((v) => opt(v, s.erpnext_version, 'Version ' + v + (Number(v) > 13 ? ' (HRMS app)' : ''))).join('')}</select><div class="hint">v14+ uses the separate HRMS app for check-ins.</div></div>
@@ -156,6 +156,15 @@ Pages.settings = {
               <h3 class="mt-3">${icon('upload')} Import / export configuration</h3><p class="desc">Move your machines and settings to another PC.</p>
               <div class="btn-group"><button type="button" class="btn" id="cfg-export">${icon('download')} Export…</button><button type="button" class="btn" id="cfg-import">${icon('upload')} Import…</button><input type="file" id="cfg-file" accept=".json,application/json" class="hidden"></div>
             </section>
+
+            <section data-s="license" class="form-section">
+              <h3>${icon('key')} License</h3><p class="desc">This installation is licensed for one computer and one ERPNext URL. If either changes, syncing stops until a matching license is installed.</p>
+              ${licenseDetailsHtml(lic)}
+              <div class="mt-2">${machineIdHtml(lic)}</div>
+              <details class="mt-2"><summary class="strong small" style="cursor:pointer">${icon('upload', '')} Install a new license (renewal or new ERPNext URL)</summary>
+                <div class="stack mt-2" id="lic-form">${licenseInstallHtml()}<div class="hint">The ERPNext URL above is replaced by the URL in the new license.</div></div>
+              </details>
+            </section>
           </div>
           <div class="modal-foot" style="position:sticky;bottom:0;border-radius:0 0 12px 12px">
             <span class="muted small" id="dirty-note"></span><span class="spacer"></span>
@@ -172,7 +181,8 @@ Pages.settings = {
 
     let dirty = false;
     const markDirty = () => { dirty = true; $('#dirty-note').textContent = 'You have unsaved changes'; };
-    form.addEventListener('input', (e) => { if (!['autostart', 'cfg-file'].includes(e.target.id)) markDirty(); });
+    form.addEventListener('input', (e) => { if (!['autostart', 'cfg-file'].includes(e.target.id) && !e.target.closest('[data-s="license"]')) markDirty(); });
+    bindLicenseForm($('#lic-form').closest('section'), lic, () => { dirty = false; route(); });
     $('#set-reset').onclick = () => { dirty = false; route(); };
 
     // active hours
@@ -370,7 +380,7 @@ Pages.settings = {
       const m = openModal({
         title: 'Import configuration', icon: 'upload',
         body: `<p class="muted">${(data.devices || []).length} machine(s) found in <b>${esc(f.name)}</b>. Machines with the same Device ID are updated; the rest are added.</p>
-          <div class="toggle-row"><div><div class="t">Also import settings</div><div class="d">ERPNext URL, schedule, rules, alerts… (network settings are not changed)</div></div>${switchHtml('imps', true)}</div>
+          <div class="toggle-row"><div><div class="t">Also import settings</div><div class="d">Schedule, rules, alerts… (network settings and the licensed ERPNext URL are not changed)</div></div>${switchHtml('imps', true)}</div>
           ${hasSecrets ? '<div class="field mt-2"><label>Passphrase for the secrets</label><input class="input" type="password" name="pp"></div>' : '<div class="hint mt-2">This file contains no secrets. Enter the API secret after importing.</div>'}`,
         foot: `<button class="btn" data-close>Cancel</button><button class="btn btn-primary" data-ok>${icon('upload')} Import</button>`,
       });

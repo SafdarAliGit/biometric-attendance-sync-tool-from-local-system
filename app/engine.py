@@ -18,6 +18,7 @@ from datetime import datetime, timedelta
 from . import db
 from .device import effective, open_machine
 from .erpnext import ERP_LEVEL, ERPNext
+from .licensing import license as licensing
 from .errors import Cancelled, TaskError, explain
 from .events import bus, log, logger
 from .notify import desktop_notify
@@ -100,6 +101,7 @@ class Engine:
     def start_run(self, trigger: str, options: dict | None = None) -> int:
         options = options or {}
         mode = "push" if options.get("push_only") else "full"
+        licensing.require_valid("sync attendance")
         with self._lock:
             if self.is_running():
                 raise TaskError("A sync is already running. Wait for it to finish.",
@@ -542,8 +544,9 @@ class Engine:
                 run_id=run.id, task_id=task["id"], device=name, employee=p["user_id"])
             return
         # ERPNext-level problems: the punch is not at fault
-        self._erp_down(short)
-        if kind in ("auth", "permission", "not_found_endpoint"):
+        if kind != "license":
+            self._erp_down(short)
+        if kind in ("auth", "permission", "not_found_endpoint", "license"):
             self._retry_later(p, settings, kind, short, count=False)
             self._block(run, short, text)
             return

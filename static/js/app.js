@@ -211,6 +211,9 @@ async function boot() {
   try {
     const st = await api('/auth/status');
     if (st.required && !st.authenticated) return showLogin();
+    const lic = await api('/license');
+    if (!lic.valid) return showLicenseScreen(lic);
+    store.license = lic;
     renderShell();
     if (st.required) $('#logout-btn').classList.remove('hidden');
     store.info = await api('/info');

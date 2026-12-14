@@ -35,6 +35,7 @@ async function api(path, { method = 'GET', body, raw = false } = {}) {
   let data = null;
   try { data = text ? JSON.parse(text) : null; } catch { data = text; }
   if (!res.ok) {
+    if (res.status === 403 && data && data.license) showLicenseScreen();
     let msg = (data && data.detail) || res.statusText || 'Request failed';
     if (Array.isArray(msg)) msg = msg.map((d) => `${(d.loc || []).slice(1).join('.')}: ${d.msg}`).join('; ');
     throw new ApiError(msg, res.status, data && data.error_detail);
@@ -111,6 +112,7 @@ const REASONS = {
   auth: 'API key rejected',
   permission: 'No permission',
   not_found_endpoint: 'API method not found',
+  license: 'License not valid',
 };
 const reasonLabel = (r) => REASONS[r] || r || '';
 

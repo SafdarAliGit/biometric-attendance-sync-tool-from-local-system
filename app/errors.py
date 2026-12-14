@@ -54,6 +54,8 @@ def explain(exc: BaseException, context: str = "") -> tuple[str, str, bool]:
     if isinstance(exc, ZKErrorConnection):
         return (prefix + "The connection to the machine failed or was dropped. If this keeps "
                 f"happening, try the 'Use UDP' option or a longer timeout. ({text})", detail, True)
+    if type(exc).__name__ == "LicenseBlocked":  # app.erpnext.LicenseBlocked
+        return prefix + text, detail, False
     if isinstance(exc, requests.exceptions.SSLError):
         return (prefix + "The ERPNext SSL certificate could not be verified. Fix the certificate "
                 "or turn off 'Verify SSL certificate' in Settings.", detail, True)

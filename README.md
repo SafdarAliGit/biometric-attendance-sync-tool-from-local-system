@@ -74,6 +74,41 @@ Create an API key and secret for an integration user with these permissions:
 
 Set each employee's **Attendance Device ID** to the user ID they use on the machines.
 
+## License
+
+Each installation needs a license (`data/license.json`) that is bound to **one computer** (its
+Machine ID) and **one ERPNext URL**. Without a valid license the GUI shows only the license screen,
+and no syncs, alerts or summaries run. The app stops working if:
+
+- it runs on another computer (the Machine ID differs), or
+- the ERPNext URL in Settings differs from the licensed URL (`http`/`https`, letter case and a
+  trailing `/` are ignored; host, port and path must match).
+
+A license has no expiry date. It carries a check code (`app/licensing/check.py`), so a license
+file whose Machine ID or URL was edited is rejected. There is no key pair to create or keep.
+
+The ERPNext URL field in Settings is read-only. Installing a license sets it to the licensed URL;
+moving to another ERPNext site needs a new license.
+
+**Customer:** open the app, copy the **Machine ID** from the license screen (or Settings → License),
+and send it with the ERPNext URL to the vendor. Install the received file on the same screen.
+
+**Vendor:** the license generator is kept outside this project (it is not in git and never
+shipped to customers). Its folder is self-contained: `license_check.py` in it is a copy of
+`app/licensing/check.py` and must stay identical to it, or the app rejects new licenses.
+
+```bash
+./license_generator.sh       # Linux/macOS, GUI (first run creates .venv)
+license_generator.bat        # Windows, GUI
+```
+
+1. Enter the customer's Machine ID and ERPNext URL, then **Generate** → **Save license file…**
+   (or **Copy JSON** to paste in the app). Every issued license is recorded in
+   `issued_licenses.csv` in the generator folder.
+2. **Inspect license file** checks a license file and shows its contents.
+
+Headless: `./license_generator.sh --machine BAS-… --url https://erp.example.com [--note "…"]`.
+
 ## Files
 
 | Path | Purpose |
